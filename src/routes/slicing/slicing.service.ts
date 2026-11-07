@@ -10,6 +10,12 @@ import type {
   UploadedProfiles,
 } from "./models";
 import { Open } from "unzipper";
+import {
+  CLI_INVALID_VALUES_IN_3MF,
+  describeInvalidParams,
+  parseInvalidParams,
+  stripInheritSentinels,
+} from "./invalid-values";
 
 export async function sliceModel(
   file: Buffer,
@@ -102,24 +108,12 @@ export async function sliceModel(
     );
   }
 
-  try {
-    await new Promise<void>((resolve, reject) => {
-      execFile(
-        process.env.ORCASLICER_PATH as string,
-        args,
-        {
-          encoding: "utf-8",
-        },
-        (error) => {
-          if (error) {
-            reject(error);
-            return;
-          }
-          resolve();
-        },
-      );
-    });
-  } catch (err) {
+  const slicerPath = process.env.ORCASLICER_PATH as string;
+  let sanitized = false;
+  for (;;) {
+    const run = await runSlicer(slicerPath, args);
+    if (!run.error) break;
+
     const resultJsonPath = path.join(outputDir, "result.json");
     let json;
     try {
@@ -128,29 +122,41 @@ export async function sliceModel(
     } catch {
       await fs.rm(workdir, { recursive: true, force: true });
 
-      throw new AppError(
-        500,
-        "Failed to slice the model",
-        err instanceof Error ? err.message : String(err),
-      );
+      throw new AppError(500, "Failed to slice the model", run.error.message);
     }
 
     if (json?.error_string) {
+      const invalid =
+        json.return_code === CLI_INVALID_VALUES_IN_3MF
+          ? parseInvalidParams(`${run.stdout}\n${run.stderr}`)
+          : [];
+
+      // Bambu Studio / Orca GUI exports store "-1" for options that inherit
+      // from the parent preset; the headless CLI rejects them. Drop exactly
+      // the rejected sentinel keys from the 3MF and retry once, like the GUI
+      // falling back to the inherited value.
+      if (!sanitized && invalid.length > 0 && inPath.toLowerCase().endsWith(".3mf")) {
+        const removed = await stripInheritSentinels(inPath, invalid);
+        if (removed.length > 0) {
+          sanitized = true;
+          console.warn(`Retrying slice without 3MF inherit sentinels: ${removed.join(", ")}`);
+          await fs.rm(path.join(outputDir, "result.json"), { force: true });
+          continue;
+        }
+      }
+
       await fs.rm(workdir, { recursive: true, force: true });
 
+      const detail = invalid.length > 0 ? ` Rejected values: ${describeInvalidParams(invalid)}.` : "";
       throw new AppError(
         500,
-        `Slicing failed with error from slicer: ${json.error_string}`,
+        `Slicing failed with error from slicer: ${json.error_string}${detail}`,
       );
     }
 
     await fs.rm(workdir, { recursive: true, force: true });
 
-    throw new AppError(
-      500,
-      "Failed to slice the model",
-      err instanceof Error ? err.message : String(err),
-    );
+    throw new AppError(500, "Failed to slice the model", run.error.message);
   }
 
   const files = await fs.readdir(outputDir);
@@ -167,6 +173,26 @@ export async function sliceModel(
   }
 
   return { gcodes: resultFiles, workdir };
+}
+
+interface SlicerRun {
+  error: Error | null;
+  stdout: string;
+  stderr: string;
+}
+
+/** Run the slicer CLI, keeping its output for error diagnostics. */
+function runSlicer(slicerPath: string, args: string[]): Promise<SlicerRun> {
+  return new Promise((resolve) => {
+    execFile(
+      slicerPath,
+      args,
+      { encoding: "utf-8", maxBuffer: 64 * 1024 * 1024 },
+      (error, stdout, stderr) => {
+        resolve({ error: error ?? null, stdout: stdout ?? "", stderr: stderr ?? "" });
+      },
+    );
+  });
 }
 
 /**
