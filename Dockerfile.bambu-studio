@@ -40,7 +40,7 @@ RUN set -eu; \
     url="$BAMBU_APPIMAGE_URL"; \
     if [ -z "$url" ]; then \
         echo "Resolving Bambu Studio v${BAMBU_VERSION} Ubuntu 22.04 AppImage..."; \
-        url=$(curl -fsSL "https://api.github.com/repos/bambulab/BambuStudio/releases/tags/v${BAMBU_VERSION}" \
+        url=$(curl -fsSL --retry 5 --retry-delay 10 --retry-all-errors "https://api.github.com/repos/bambulab/BambuStudio/releases/tags/v${BAMBU_VERSION}" \
             | grep -oE 'https://[^"]*BambuStudio_ubuntu-?22\.04[^"]*\.AppImage' \
             | head -1); \
     fi; \
@@ -50,7 +50,7 @@ RUN set -eu; \
         exit 1; \
     fi; \
     echo "Downloading $url"; \
-    curl -fL -o bambu.AppImage "$url"; \
+    curl -fL --retry 10 --retry-delay 20 --retry-all-errors -o bambu.AppImage "$url"; \
     printf '\000\000\000' | dd of=bambu.AppImage bs=1 seek=8 count=3 conv=notrunc 2>/dev/null; \
     chmod +x bambu.AppImage; \
     ./bambu.AppImage --appimage-extract > /dev/null; \

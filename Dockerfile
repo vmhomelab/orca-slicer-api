@@ -23,7 +23,7 @@ RUN set -eu; \
 	echo "Downloading AMD64 AppImage from SoftFever/OrcaSlicer..."; \
 	url="https://github.com/SoftFever/OrcaSlicer/releases/download/v${ORCA_VERSION}/OrcaSlicer_Linux_AppImage_Ubuntu2404_V${ORCA_VERSION}.AppImage"; \
 	fi; \
-	curl -fL -o orca.AppImage "$url"; \
+	curl -fL --retry 10 --retry-delay 20 --retry-all-errors -o orca.AppImage "$url"; \
 	printf '\000\000\000' | dd of=orca.AppImage bs=1 seek=8 count=3 conv=notrunc 2>/dev/null; \
 	chmod +x orca.AppImage; \
 	./orca.AppImage --appimage-extract > /dev/null; \
