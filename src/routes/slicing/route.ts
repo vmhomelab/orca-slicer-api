@@ -234,37 +234,54 @@ router.post(
 
 function validateProfileCompatibility(profiles: UploadedProfiles): void {
   const printer = profileName(profiles.printer, "printer");
-  if (!printer) return;
-  assertCompatibleWithPrinter(profiles.preset, "Process", printer);
+  if (!printer || !profiles.printer) return;
+  const aliases = printerAliases(profiles.printer, printer);
+  assertCompatibleWithPrinter(profiles.preset, "Process", printer, aliases);
   for (const filament of profiles.filaments || []) {
-    assertCompatibleWithPrinter(filament, "Filament", printer);
+    assertCompatibleWithPrinter(filament, "Filament", printer, aliases);
   }
+}
+
+/**
+ * Names a process / filament may list in `compatible_printers` to match the
+ * selected printer. Like the desktop slicer, a user printer preset is checked
+ * against its system parent (`inherits`), so a clone such as
+ * "Creality K2 Plus 0.4 nozzle - Jacobean" or "My K2" accepts the profiles
+ * of "Creality K2 Plus 0.4 nozzle". The uploaded printer is already resolved
+ * at this point; resolution keeps the child's own `inherits`.
+ */
+function printerAliases(content: Buffer, printer: string): Set<string> {
+  const aliases = new Set([canonicalPrinterPresetName(printer)]);
+  const inherits = parseProfile(content, "printer").inherits;
+  if (typeof inherits === "string" && inherits.trim()) {
+    aliases.add(canonicalPrinterPresetName(inherits));
+  }
+  return aliases;
 }
 
 function assertCompatibleWithPrinter(
   content: Buffer | undefined,
   profileKind: "Process" | "Filament",
   printer: string,
+  aliases: Set<string>,
 ): void {
   if (!content) return;
   const profile = parseProfile(content, profileKind.toLowerCase());
   const compatible = profile.compatible_printers;
   if (!Array.isArray(compatible) || compatible.length === 0) return;
   const names = compatible.filter((name): name is string => typeof name === "string" && name.trim().length > 0);
-  if (names.length > 0 && !names.some((candidate) => samePrinterPreset(candidate, printer))) {
+  if (names.length > 0 && !names.some((candidate) => aliases.has(canonicalPrinterPresetName(candidate)))) {
     const name = typeof profile.name === "string" && profile.name.trim() ? profile.name : "selected profile";
     throw new AppError(400, `${profileKind} profile "${name}" is not compatible with printer "${printer}".`);
   }
 }
 
+/** Strip the BambuStudio "# " user prefix and a " - <suffix>" clone name
+ * after "<n> nozzle" (any vendor: "Creality K2 Plus 0.4 nozzle - Copy"). */
 function canonicalPrinterPresetName(name: string): string {
   const stripped = name.replace(/^#\s*/, '').trim();
-  const clone = stripped.match(/^(Bambu Lab .+?\s+\d(?:\.\d+)?\s+nozzle)\s+-\s+.+$/i);
+  const clone = stripped.match(/^(.+?\s+\d(?:\.\d+)?\s+nozzle)\s+-\s+.+$/i);
   return clone ? clone[1] : stripped;
-}
-
-function samePrinterPreset(left: string, right: string): boolean {
-  return canonicalPrinterPresetName(left) === canonicalPrinterPresetName(right);
 }
 
 function profileName(content: Buffer | undefined, kind: string): string | undefined {

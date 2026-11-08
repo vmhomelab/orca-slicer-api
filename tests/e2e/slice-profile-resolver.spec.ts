@@ -177,6 +177,67 @@ describe("synchronous profile resolver", () => {
     expect(sliceModel).toHaveBeenCalledOnce();
   });
 
+  it("accepts a clone of a non-Bambu printer named after its stock preset", async () => {
+    await mockSliceSuccess();
+    await request
+      .post("/slice")
+      .attach("file", model, "model.stl")
+      .attach("printerProfile", Buffer.from('{"name":"Creality K2 Plus 0.4 nozzle - Jacobean"}'), "printer.json")
+      .attach("presetProfile", Buffer.from(JSON.stringify({
+        name: "0.20mm Standard @Creality K2 Plus 0.4 nozzle - Copy",
+        compatible_printers: ["Creality K2 Plus 0.4 nozzle"],
+      })), "process.json")
+      .attach("filamentProfile", Buffer.from('{"name":"Generic PLA"}'), "filament.json")
+      .expect(200);
+
+    expect(sliceModel).toHaveBeenCalledOnce();
+  });
+
+  it("accepts a user printer whose system parent is the declared compatible printer", async () => {
+    await mockSliceSuccess();
+    await request
+      .post("/slice")
+      .attach("file", model, "model.stl")
+      .attach("printerProfile", Buffer.from(JSON.stringify({
+        type: "machine",
+        name: "My workshop printer",
+        from: "User",
+        inherits: "Bambu Lab P1S 0.4 nozzle",
+      })), "printer.json")
+      .attach("presetProfile", Buffer.from(JSON.stringify({
+        name: "0.20mm Standard @BBL P1S - Copy",
+        compatible_printers: ["Bambu Lab P1S 0.4 nozzle"],
+      })), "process.json")
+      .attach("filamentProfile", Buffer.from(JSON.stringify({
+        name: "My PLA",
+        compatible_printers: ["Bambu Lab P1S 0.4 nozzle"],
+      })), "filament.json")
+      .expect(200);
+
+    expect(sliceModel).toHaveBeenCalledOnce();
+  });
+
+  it("still rejects a user printer whose parent is not a declared compatible printer", async () => {
+    await request
+      .post("/slice")
+      .attach("file", model, "model.stl")
+      .attach("printerProfile", Buffer.from(JSON.stringify({
+        type: "machine",
+        name: "My workshop printer",
+        from: "User",
+        inherits: "Bambu Lab P1S 0.4 nozzle",
+      })), "printer.json")
+      .attach("presetProfile", Buffer.from(JSON.stringify({
+        name: "0.20mm Standard @Creality K2 Plus 0.4 nozzle",
+        compatible_printers: ["Creality K2 Plus 0.4 nozzle"],
+      })), "process.json")
+      .attach("filamentProfile", Buffer.from('{"name":"Generic PLA"}'), "filament.json")
+      .expect(400)
+      .expect((res) => expect(res.body.message).toMatch(/not compatible/i));
+
+    expect(sliceModel).not.toHaveBeenCalled();
+  });
+
   it("passes repeated uploaded filament profiles to sliceModel in multipart order", async () => {
     await mockSliceSuccess();
 

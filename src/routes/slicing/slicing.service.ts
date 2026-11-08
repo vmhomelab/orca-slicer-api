@@ -15,6 +15,7 @@ import {
   describeInvalidParams,
   parseInvalidParams,
   stripInheritSentinels,
+  stripRejectedSettings,
 } from "./invalid-values";
 
 export async function sliceModel(
@@ -87,6 +88,8 @@ export async function sliceModel(
     );
   }
 
+  const loadsOwnSettings = args.includes("--load-settings");
+
   if (settings.bedType) {
     args.push("--curr-bed-type", settings.bedType);
   }
@@ -134,12 +137,17 @@ export async function sliceModel(
       // Bambu Studio / Orca GUI exports store "-1" for options that inherit
       // from the parent preset; the headless CLI rejects them. Drop exactly
       // the rejected sentinel keys from the 3MF and retry once, like the GUI
-      // falling back to the inherited value.
+      // falling back to the inherited value. When the request loads its own
+      // printer/process profiles, those set the options anyway, so every
+      // rejected embedded value is dropped (e.g. Bambu Studio's
+      // `wall_filament = 0`), like the GUI resetting them on import.
       if (!sanitized && invalid.length > 0 && inPath.toLowerCase().endsWith(".3mf")) {
-        const removed = await stripInheritSentinels(inPath, invalid);
+        const removed = loadsOwnSettings
+          ? await stripRejectedSettings(inPath, invalid)
+          : await stripInheritSentinels(inPath, invalid);
         if (removed.length > 0) {
           sanitized = true;
-          console.warn(`Retrying slice without 3MF inherit sentinels: ${removed.join(", ")}`);
+          console.warn(`Retrying slice without rejected 3MF settings: ${removed.join(", ")}`);
           await fs.rm(path.join(outputDir, "result.json"), { force: true });
           continue;
         }

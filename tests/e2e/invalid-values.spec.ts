@@ -8,6 +8,7 @@ import {
   describeInvalidParams,
   parseInvalidParams,
   stripInheritSentinels,
+  stripRejectedSettings,
 } from "../../src/routes/slicing/invalid-values";
 
 const CLI_LOG = `Param values in 3mf/config error:
@@ -95,5 +96,22 @@ describe("invalid 3MF parameter handling", () => {
 
     expect(removed).toEqual([]);
     expect(Buffer.compare(before, await fs.readFile(file))).toBe(0);
+  });
+
+  it("strips every rejected key, whatever its value, for slices with own profiles", async () => {
+    const file = path.join(dir, "model.3mf");
+    await make3mf(file, {
+      wall_filament: "0",
+      retraction_distances_when_cut: ["30"],
+      layer_height: "0.2",
+    });
+    const log = `wall_filament: 0 not in range [1.000000,1000.000000]
+retraction_distances_when_cut: 30 not in range [10.000000,18.000000]
+`;
+
+    const removed = await stripRejectedSettings(file, parseInvalidParams(log));
+
+    expect(removed.sort()).toEqual(["retraction_distances_when_cut", "wall_filament"]);
+    expect(await readSettings(file)).toEqual({ layer_height: "0.2" });
   });
 });

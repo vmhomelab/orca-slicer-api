@@ -54,9 +54,34 @@ export async function stripInheritSentinels(
   threeMfPath: string,
   params: InvalidParam[],
 ): Promise<string[]> {
-  const candidates = new Set(
-    params.filter((param) => param.value === INHERIT_SENTINEL).map((param) => param.key),
-  );
+  const candidates = params.filter((param) => param.value === INHERIT_SENTINEL).map((param) => param.key);
+  return stripProjectSettings(threeMfPath, candidates, isInheritSentinel);
+}
+
+/**
+ * Remove every rejected key from the 3MF's embedded project settings,
+ * whatever its value.
+ *
+ * Only for slices that load their own printer/process (and filament) profiles
+ * via `--load-settings`: those profiles set these options anyway, but the CLI
+ * validates the embedded settings first and aborts on values another slicer
+ * accepts (Bambu Studio writes `wall_filament = 0` for "default",
+ * OrcaSlicer requires >= 1). The desktop slicer resets such values on import;
+ * this mirrors that. Returns the removed keys.
+ */
+export async function stripRejectedSettings(
+  threeMfPath: string,
+  params: InvalidParam[],
+): Promise<string[]> {
+  return stripProjectSettings(threeMfPath, params.map((param) => param.key), () => true);
+}
+
+async function stripProjectSettings(
+  threeMfPath: string,
+  keys: string[],
+  shouldRemove: (value: unknown) => boolean,
+): Promise<string[]> {
+  const candidates = new Set(keys);
   if (candidates.size === 0) return [];
 
   const directory = await Open.file(threeMfPath);
@@ -73,7 +98,7 @@ export async function stripInheritSentinels(
   }
 
   const removed = [...candidates].filter(
-    (key) => Object.prototype.hasOwnProperty.call(settings, key) && isInheritSentinel(settings[key]),
+    (key) => Object.prototype.hasOwnProperty.call(settings, key) && shouldRemove(settings[key]),
   );
   if (removed.length === 0) return [];
   for (const key of removed) delete settings[key];
