@@ -68,6 +68,11 @@ ENV ORCASLICER_PATH=/app/squashfs-root/AppRun
 ENV ORCASLICER_RESOURCES_PATH=/app/squashfs-root/resources
 ENV DATA_PATH=/app/data
 ENV NODE_ENV=production
+# Git commit of this wrapper, reported by GET /health as `revision` so
+# PrintBuddy can tell whether the running sidecar is the one it expects.
+# Set by the image build (PrintBuddy's publish workflow); "unknown" otherwise.
+ARG SIDECAR_REVISION=unknown
+ENV SIDECAR_REVISION=$SIDECAR_REVISION
 
 EXPOSE 3000
 

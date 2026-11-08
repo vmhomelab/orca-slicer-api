@@ -5,6 +5,8 @@ import * as path from "path";
 export interface HealthCheck {
   status: "healthy" | "unhealthy";
   timestamp: string;
+  /** Git commit of this wrapper (SIDECAR_REVISION build arg), or "unknown". */
+  revision: string;
   checks: {
     orcaslicer: {
       available: boolean;
@@ -80,6 +82,13 @@ export async function checkHealth(): Promise<HealthCheck> {
   return {
     status,
     timestamp,
+    revision: sidecarRevision(),
     checks,
   };
+}
+
+/** Accept only a hex commit id; anything else reads as "unknown". */
+export function sidecarRevision(): string {
+  const revision = (process.env.SIDECAR_REVISION || "").trim().toLowerCase();
+  return /^[0-9a-f]{7,40}$/.test(revision) ? revision : "unknown";
 }
