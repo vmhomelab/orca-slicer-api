@@ -154,10 +154,11 @@ router.post(
     const modelFile = files["file"][0];
     const settings = req.body as SlicingSettings;
     validateBedType(settings.bedType);
-    const tempProfiles = await resolveUploadedProfileInheritance(
+    const resolvedProfiles = await resolveUploadedProfileInheritance(
       await selectProfiles(req.body, files),
     );
-    validateProfileCompatibility(tempProfiles);
+    validateProfileCompatibility(resolvedProfiles);
+    const tempProfiles = declareSelectedPrinterCompatible(resolvedProfiles);
 
     const requestId = req.body.requestId;
     if (requestId !== undefined && !isUuid(requestId)) {
@@ -250,6 +251,38 @@ function validateProfileCompatibility(profiles: UploadedProfiles): void {
  * of "Creality K2 Plus 0.4 nozzle". The uploaded printer is already resolved
  * at this point; resolution keeps the child's own `inherits`.
  */
+/**
+ * Add the selected printer's own name to the process / filament
+ * `compatible_printers` before the CLI sees them.
+ *
+ * Profiles reach the CLI as `from: "system"`, so it matches
+ * `compatible_printers` against the printer preset's own name instead of its
+ * system parent. For a user printer ("Bambu Lab P1S 0.4 nozzle - Copy", any
+ * Orca Cloud printer) or a process without a list, the CLI then treats the
+ * process as incompatible and, for a 3MF made for another Bambu printer,
+ * aborts with "The selected printer is not compatible with the 3mf." The
+ * pairing was already checked by validateProfileCompatibility (including the
+ * printer's `inherits`), so declaring it here only states that result.
+ */
+function declareSelectedPrinterCompatible(profiles: UploadedProfiles): UploadedProfiles {
+  const printer = profileName(profiles.printer, "printer");
+  if (!printer) return profiles;
+  const declare = (content: Buffer | undefined, kind: string): Buffer | undefined => {
+    if (!content) return content;
+    const profile = parseProfile(content, kind);
+    const listed = Array.isArray(profile.compatible_printers)
+      ? profile.compatible_printers.filter((name): name is string => typeof name === "string" && name.trim().length > 0)
+      : [];
+    if (listed.includes(printer)) return content;
+    return Buffer.from(JSON.stringify({ ...profile, compatible_printers: [...listed, printer] }));
+  };
+  return {
+    printer: profiles.printer,
+    preset: declare(profiles.preset, "process"),
+    filaments: profiles.filaments?.map((filament) => declare(filament, "filament") as Buffer),
+  };
+}
+
 function printerAliases(content: Buffer, printer: string): Set<string> {
   const aliases = new Set([canonicalPrinterPresetName(printer)]);
   const inherits = parseProfile(content, "printer").inherits;

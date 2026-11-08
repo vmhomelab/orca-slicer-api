@@ -93,9 +93,9 @@ describe("synchronous profile resolver", () => {
     expect(settings.bedType).toBe("textured pei plate");
     expect(profiles.printer.toString()).toContain("Printer A");
     expect(profiles.preset.toString()).toContain("Process A");
-    expect(profiles.filaments.map((profile: Buffer) => profile.toString())).toEqual([
-      '{"name":"Filament B"}',
-      '{"name":"Filament A"}',
+    expect(profiles.filaments.map((profile: Buffer) => JSON.parse(profile.toString()).name)).toEqual([
+      "Filament B",
+      "Filament A",
     ]);
   });
 
@@ -238,6 +238,34 @@ describe("synchronous profile resolver", () => {
     expect(sliceModel).not.toHaveBeenCalled();
   });
 
+  it("declares the selected user printer compatible before the CLI sees the profiles", async () => {
+    await mockSliceSuccess();
+    await request
+      .post("/slice")
+      .attach("file", model, "model.3mf")
+      .attach("printerProfile", Buffer.from(JSON.stringify({
+        type: "machine",
+        name: "My P1S",
+        from: "User",
+        inherits: "Bambu Lab P1S 0.4 nozzle",
+      })), "printer.json")
+      .attach("presetProfile", Buffer.from(JSON.stringify({
+        name: "0.20mm Standard @BBL P1S - Copy",
+        compatible_printers: ["Bambu Lab P1S 0.4 nozzle"],
+      })), "process.json")
+      .attach("filamentProfile", Buffer.from(JSON.stringify({ name: "My PLA" })), "filament.json")
+      .expect(200);
+
+    const profiles = sliceModel.mock.calls[0][3];
+    // The CLI compares against the printer's own name: it must be listed,
+    // next to the declared stock printer, also for profiles without a list.
+    expect(JSON.parse(profiles.preset.toString()).compatible_printers).toEqual([
+      "Bambu Lab P1S 0.4 nozzle",
+      "My P1S",
+    ]);
+    expect(JSON.parse(profiles.filaments[0].toString()).compatible_printers).toEqual(["My P1S"]);
+  });
+
   it("passes repeated uploaded filament profiles to sliceModel in multipart order", async () => {
     await mockSliceSuccess();
 
@@ -251,9 +279,9 @@ describe("synchronous profile resolver", () => {
       .expect(200);
 
     expect(sliceModel).toHaveBeenCalledOnce();
-    expect(sliceModel.mock.calls[0][3].filaments.map((profile: Buffer) => profile.toString())).toEqual([
-      '{"name":"First"}',
-      '{"name":"Second"}',
+    expect(sliceModel.mock.calls[0][3].filaments.map((profile: Buffer) => JSON.parse(profile.toString()).name)).toEqual([
+      "First",
+      "Second",
     ]);
   });
 
