@@ -90,6 +90,18 @@
                   "multicolorOnePlate": {
                     "type": "boolean",
                     "description": "Allow multicolor on one plate when using arrange (optional, default: false)"
+                  },
+                  "extruderNozzleCount": {
+                    "type": "string",
+                    "description": "Rack printers (H3C, P3C), Bambu Studio image only: hotends per extruder, e.g. \"9\" (optional)"
+                  },
+                  "extruderNozzleVolumeType": {
+                    "type": "string",
+                    "description": "One hotend type per hotend, comma- or semicolon-separated: Standard, High Flow, TPU High Flow, TPU285, E3D High Flow. Required with extruderNozzleCount; the extruder's own nozzle volume type is derived from it (Hybrid when the hotends differ)"
+                  },
+                  "extruderNozzleDiameter": {
+                    "type": "string",
+                    "description": "One diameter in mm per hotend, comma- or semicolon-separated, e.g. \"0.4,0.4,0.2\" (optional)"
                   }
                 }
               }
@@ -230,6 +242,18 @@
                   "multicolorOnePlate": {
                     "type": "boolean",
                     "description": "Allow multicolor on one plate when using arrange (optional, default: false)"
+                  },
+                  "extruderNozzleCount": {
+                    "type": "string",
+                    "description": "Rack printers (H3C, P3C), Bambu Studio image only: hotends per extruder, e.g. \"9\" (optional)"
+                  },
+                  "extruderNozzleVolumeType": {
+                    "type": "string",
+                    "description": "One hotend type per hotend, comma- or semicolon-separated: Standard, High Flow, TPU High Flow, TPU285, E3D High Flow. Required with extruderNozzleCount; the extruder's own nozzle volume type is derived from it (Hybrid when the hotends differ)"
+                  },
+                  "extruderNozzleDiameter": {
+                    "type": "string",
+                    "description": "One diameter in mm per hotend, comma- or semicolon-separated, e.g. \"0.4,0.4,0.2\" (optional)"
                   }
                 }
               }
@@ -412,6 +436,49 @@
               }
             }
           }
+        }
+      }
+    },
+    "/profiles/resolve": {
+      "post": {
+        "tags": ["Profiles"],
+        "summary": "Resolve a profile's inheritance",
+        "description": "Flattens the `inherits` chain of a profile against the slicer's bundled profiles, with the resolver /slice uses, and returns the effective values. A profile that names no parent is returned unchanged.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["category", "profile"],
+                "properties": {
+                  "category": {
+                    "type": "string",
+                    "enum": ["machine", "process", "filament"],
+                    "description": "The slicer's profile directory name"
+                  },
+                  "profile": {
+                    "type": "object",
+                    "description": "The profile, e.g. {\"inherits\": \"0.20mm Standard @BBL X1C\"}"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The flattened profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": { "profile": { "type": "object" } }
+                }
+              }
+            }
+          },
+          "400": { "description": "Invalid category or profile, or the parent profile was not found" }
         }
       }
     },
