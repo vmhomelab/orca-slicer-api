@@ -10,7 +10,7 @@ import {
   deleteSetting,
 } from "./settings.service";
 import { AppError } from "../../middleware/error";
-import { resolveProfileInheritance } from "./inheritance.service";
+import { flattenProfile, resolveProfileInheritance } from "./inheritance.service";
 import { deleteBundle, getBundle, listBundles, saveBundle } from "./bundle.service";
 
 const router = Router();
@@ -45,6 +45,27 @@ router.get("/bundles/:id", async (req, res) => {
 router.delete("/bundles/:id", async (req, res) => {
   await deleteBundle(req.params.id);
   res.status(204).send();
+});
+
+// The slicer's own directory names, which is what Printbuddy sends; the
+// storage names (printers / presets / filaments) of the CRUD routes below are
+// not accepted here.
+const RESOLVE_CATEGORIES = new Map<unknown, Category>([
+  ["machine", "printers"],
+  ["process", "presets"],
+  ["filament", "filaments"],
+]);
+
+// Flatten a profile's `inherits:` chain and return the effective values: the
+// resolver /slice runs, against the same bundled profiles, so a client shows
+// what gets sliced. Registered before "/:category", which would take "resolve"
+// for a category name.
+router.post("/resolve", async (req, res) => {
+  const category = RESOLVE_CATEGORIES.get(req.body?.category);
+  if (!category) {
+    throw new AppError(400, "Invalid or missing category", "Expected one of machine, process, filament");
+  }
+  res.status(200).json({ profile: await flattenProfile(category, req.body?.profile) });
 });
 
 router.post("/:category", uploadJson.single("file"), async (req, res) => {

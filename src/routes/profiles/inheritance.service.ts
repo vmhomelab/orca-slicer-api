@@ -65,6 +65,18 @@ export async function resolveProfileInheritance(
   return resolveParsedProfile(category, parseProfile(category, content));
 }
 
+/**
+ * The profile as the slicer would use it: its `inherits` chain flattened. A
+ * profile that names no parent is already flat and comes back unchanged.
+ */
+export async function flattenProfile(category: Category, profile: unknown): Promise<Profile> {
+  if (!isProfile(profile)) {
+    throw new AppError(400, "A `profile` object is required");
+  }
+  const inherits = profile.inherits;
+  const inherited = typeof inherits === "string" && inherits.trim().length > 0;
+  return inherited ? resolveParsedProfile(category, profile) : profile;
+}
 
 async function resolveParsedProfile(category: Category, profile: Profile): Promise<Profile> {
   const inherits = validateInheritedProfile(category, profile);
