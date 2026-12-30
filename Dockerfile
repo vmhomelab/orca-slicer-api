@@ -64,6 +64,7 @@ COPY --from=build /app/node_modules /app/node_modules
 COPY --from=build /app/squashfs-root /app/squashfs-root
 
 ENV PORT=3000
+ENV SLICER_FLAVOR=orca
 ENV ORCASLICER_PATH=/app/squashfs-root/AppRun
 ENV ORCASLICER_RESOURCES_PATH=/app/squashfs-root/resources
 ENV DATA_PATH=/app/data

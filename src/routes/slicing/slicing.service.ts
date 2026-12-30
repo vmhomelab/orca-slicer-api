@@ -17,6 +17,7 @@ import {
   stripInheritSentinels,
   stripRejectedSettings,
 } from "./invalid-values";
+import { nozzleRackArgs, parseNozzleRack } from "./nozzle-rack";
 
 export async function sliceModel(
   file: Buffer,
@@ -24,6 +25,9 @@ export async function sliceModel(
   settings: SlicingSettings,
   tempProfiles?: UploadedProfiles,
 ): Promise<SliceResult> {
+  // Before any work dir exists: a bad rack is a 400 that leaves nothing behind.
+  const nozzleRack = parseNozzleRack(settings);
+
   let workdir: string;
   let inPath: string;
   let inputDir: string;
@@ -89,6 +93,8 @@ export async function sliceModel(
   }
 
   const loadsOwnSettings = args.includes("--load-settings");
+
+  args.push(...nozzleRackArgs(nozzleRack));
 
   if (settings.bedType) {
     args.push("--curr-bed-type", settings.bedType);

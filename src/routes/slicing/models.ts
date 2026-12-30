@@ -8,6 +8,12 @@ export interface SlicingSettings {
   arrange?: boolean;
   orient?: boolean;
   exportType?: "gcode" | "3mf";
+  // Rack printers (H3C, P3C), Bambu Studio only: the hotends per extruder
+  // ("9"), one type per hotend ("Standard,...,TPU285,Standard") and optionally
+  // one diameter per hotend, comma- or semicolon-separated. See nozzle-rack.ts.
+  extruderNozzleCount?: string;
+  extruderNozzleVolumeType?: string;
+  extruderNozzleDiameter?: string;
 }
 
 export interface SliceResult {
