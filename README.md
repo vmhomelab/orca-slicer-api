@@ -61,7 +61,7 @@ behind the same API (AMD64 only). It is needed for printers that OrcaSlicer
 does not support yet, such as the Bambu Lab X2D:
 
 ```bash
-docker build -f Dockerfile.bambu-studio --build-arg BAMBU_VERSION=02.08.02.61 -t bambu-studio-api .
+docker build -f Dockerfile.bambu-studio --build-arg BAMBU_VERSION=02.09.02.65 -t bambu-studio-api .
 docker run -d -p 3001:3000 -v "./data:/app/data" --name bambu-studio-api bambu-studio-api
 ```
 

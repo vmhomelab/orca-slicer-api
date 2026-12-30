@@ -11,7 +11,7 @@
 #
 # Build:
 #   docker build -f Dockerfile.bambu-studio \
-#     --build-arg BAMBU_VERSION=02.08.02.61 -t bambu-studio-api .
+#     --build-arg BAMBU_VERSION=02.09.02.65 -t bambu-studio-api .
 #
 # AMD64 only: Bambu Lab publishes no ARM64 Linux AppImage.
 #
@@ -19,14 +19,14 @@
 # derived from BAMBU_VERSION, so the download URL is resolved through the
 # GitHub releases API at build time. Set BAMBU_APPIMAGE_URL to skip that
 # lookup (for example when the unauthenticated API rate limit is exhausted).
-# Bambu Studio 02.08.x links against webkit2gtk-4.1 and targets the
+# Bambu Studio 02.08.x and later link against webkit2gtk-4.1 and targets the
 # Ubuntu 22.04 glibc, hence the 22.04 asset and 22.04 runtime image.
 # The AppImage's magic bytes at ELF offset 8 are zeroed before extraction so
 # the build also works under emulation (see the note in ./Dockerfile).
 
 FROM node:22-bookworm AS build
 
-ARG BAMBU_VERSION=02.08.02.61
+ARG BAMBU_VERSION=02.09.02.65
 ARG BAMBU_APPIMAGE_URL=
 ARG TARGETARCH
 
