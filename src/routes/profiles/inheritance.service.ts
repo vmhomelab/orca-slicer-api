@@ -37,6 +37,9 @@ interface ProfileIndex {
  */
 const TEMPLATE_MARKER = " template ";
 
+/** Files read at once; bounds open file handles on a tree of thousands. */
+const READ_BATCH = 128;
+
 /** Companion bookkeeping that must not replace the profile's own identity. */
 const COMPANION_IDENTITY_KEYS = new Set(["name", "inherits", "instantiation", "type", "from"]);
 
@@ -156,11 +159,14 @@ async function loadProfiles(category: Category): Promise<ProfileIndex> {
     throw new AppError(500, "Profile inheritance resources are unavailable.");
   }
   files.sort();
+  const contents = await readAll(files);
 
   const byVendor = new Map<string, Map<string, Profile>>();
   const vendorsByName = new Map<string, string[]>();
   const companions = new Map<string, Map<string, Companion[]>>();
-  for (const file of files) {
+  for (const [position, file] of files.entries()) {
+    // Undefined (unreadable) fails JSON.parse below, like any malformed file.
+    const content = contents[position] ?? "";
     const relative = path.relative(profilesRoot, file).split(path.sep);
     // Vendor index files (profiles/<Vendor>.json) are not profiles.
     if (relative.length < 2) continue;
@@ -170,7 +176,7 @@ async function loadProfiles(category: Category): Promise<ProfileIndex> {
       const name = path.basename(file, ".json");
       let profile: Profile | undefined;
       try {
-        const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8"));
+        const parsed: unknown = JSON.parse(content);
         if (isProfile(parsed)) profile = parsed;
       } catch {
         // Kept as unreadable: refusing the slice that needs it beats slicing
@@ -182,7 +188,7 @@ async function loadProfiles(category: Category): Promise<ProfileIndex> {
       continue;
     }
     try {
-      const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8"));
+      const parsed: unknown = JSON.parse(content);
       if (
         isProfile(parsed) &&
         parsed.type === profileTypes[category] &&
@@ -206,6 +212,20 @@ async function loadProfiles(category: Category): Promise<ProfileIndex> {
     }
   }
   return { byVendor, vendorsByName, companions };
+}
+
+/**
+ * Read the files a few hundred at a time. A system tree holds thousands of
+ * small files and one await after the other took seconds per resolve; the
+ * order of the result is the order of `files`.
+ */
+async function readAll(files: string[]): Promise<(string | undefined)[]> {
+  const contents: (string | undefined)[] = [];
+  for (let start = 0; start < files.length; start += READ_BATCH) {
+    const batch = files.slice(start, start + READ_BATCH);
+    contents.push(...(await Promise.all(batch.map((file) => fs.readFile(file, "utf8").catch(() => undefined)))));
+  }
+  return contents;
 }
 
 /**
