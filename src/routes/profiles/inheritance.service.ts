@@ -11,13 +11,34 @@ const profileTypes: Record<Category, string> = {
   filaments: "filament",
 };
 
+/** A companion file of a system profile; `profile` is undefined when unreadable. */
+interface Companion {
+  name: string;
+  profile: Profile | undefined;
+}
+
 /** System profiles of one category, indexed per vendor directory. */
 interface ProfileIndex {
   /** vendor directory name -> profile name -> profile */
   byVendor: Map<string, Map<string, Profile>>;
   /** profile name -> vendors that define it, in a deterministic order */
   vendorsByName: Map<string, string[]>;
+  /** vendor directory name -> profile name -> its companion files */
+  companions: Map<string, Map<string, Companion[]>>;
 }
+
+/**
+ * A system profile may keep a setting in a companion file named
+ * `<profile name> template <setting key>.json` instead of inline. Nothing in
+ * the profile points at it and the file has no `type`, so a resolver that only
+ * walks `inherits` never sees it. Bambu machine presets keep `machine_start_gcode`
+ * (the M620 AMS load macros) there; without it the sliced file has a generic
+ * start gcode and the printer heats up and extrudes nothing (bambuddy#2838).
+ */
+const TEMPLATE_MARKER = " template ";
+
+/** Companion bookkeeping that must not replace the profile's own identity. */
+const COMPANION_IDENTITY_KEYS = new Set(["name", "inherits", "instantiation", "type", "from"]);
 
 /**
  * Vendors preferred when an uploaded profile names a parent that several
@@ -41,7 +62,11 @@ export async function resolveProfileInheritance(
   category: Category,
   content: Buffer,
 ): Promise<Profile> {
-  const profile = parseProfile(category, content);
+  return resolveParsedProfile(category, parseProfile(category, content));
+}
+
+
+async function resolveParsedProfile(category: Category, profile: Profile): Promise<Profile> {
   const inherits = validateInheritedProfile(category, profile);
   const index = await loadProfiles(category);
 
@@ -122,11 +147,28 @@ async function loadProfiles(category: Category): Promise<ProfileIndex> {
 
   const byVendor = new Map<string, Map<string, Profile>>();
   const vendorsByName = new Map<string, string[]>();
+  const companions = new Map<string, Map<string, Companion[]>>();
   for (const file of files) {
     const relative = path.relative(profilesRoot, file).split(path.sep);
     // Vendor index files (profiles/<Vendor>.json) are not profiles.
     if (relative.length < 2) continue;
     const vendor = relative[0];
+    const owner = companionOwner(relative, category);
+    if (owner) {
+      const name = path.basename(file, ".json");
+      let profile: Profile | undefined;
+      try {
+        const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8"));
+        if (isProfile(parsed)) profile = parsed;
+      } catch {
+        // Kept as unreadable: refusing the slice that needs it beats slicing
+        // with a generic start gcode (see applyCompanions).
+      }
+      const byOwner = companions.get(vendor) ?? new Map<string, Companion[]>();
+      byOwner.set(owner, [...(byOwner.get(owner) ?? []), { name, profile }]);
+      companions.set(vendor, byOwner);
+      continue;
+    }
     try {
       const parsed: unknown = JSON.parse(await fs.readFile(file, "utf8"));
       if (
@@ -151,7 +193,41 @@ async function loadProfiles(category: Category): Promise<ProfileIndex> {
       // elsewhere in Orca's resource tree from being resolved.
     }
   }
-  return { byVendor, vendorsByName };
+  return { byVendor, vendorsByName, companions };
+}
+
+/**
+ * The profile a companion file belongs to, or undefined when the file is not
+ * one. Companions sit directly in the category directory
+ * (`<vendor>/machine/<owner> template <key>.json`); the last marker is the
+ * separator before the setting key, so the owner keeps every earlier word.
+ */
+function companionOwner(relative: string[], category: Category): string | undefined {
+  if (relative.length !== 3 || relative[1] !== profileTypes[category]) return undefined;
+  const base = path.basename(relative[2], ".json");
+  const marker = base.lastIndexOf(TEMPLATE_MARKER);
+  return marker > 0 ? base.slice(0, marker) : undefined;
+}
+
+/**
+ * `profile` with the settings its companion files carry. A companion only fills
+ * a key the profile leaves unset, so it ranks above what the profile's own
+ * parents provide (the model's real start gcode beats `fdm_machine_common`'s
+ * stub) and below anything the profile or a descendant sets.
+ */
+function applyCompanions(profile: Profile, vendor: string, name: string, index: ProfileIndex): Profile {
+  const found = index.companions.get(vendor)?.get(name);
+  if (!found) return profile;
+  const merged = { ...profile };
+  for (const companion of found) {
+    if (!companion.profile) {
+      throw new AppError(500, `Bundled profile template is not valid JSON: "${companion.name}"`);
+    }
+    for (const [key, value] of Object.entries(companion.profile)) {
+      if (!COMPANION_IDENTITY_KEYS.has(key) && !(key in merged)) merged[key] = value;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -195,14 +271,15 @@ function resolveProfile(
   }
 
   const parentVendor = selectVendor(inherits, vendor, index);
-  const parent = parentVendor ? index.byVendor.get(parentVendor)?.get(inherits) : undefined;
-  if (!parentVendor || !parent) {
+  const stock = parentVendor ? index.byVendor.get(parentVendor)?.get(inherits) : undefined;
+  if (!parentVendor || !stock) {
     throw new AppError(
       400,
       `Unable to resolve inherited ${category} profile: parent "${inherits}" was not found.`,
     );
   }
 
+  const parent = applyCompanions(stock, parentVendor, inherits, index);
   const parentInherits = parent.inherits;
   if (parentInherits === undefined) return { ...parent, ...profile };
   if (typeof parentInherits !== "string" || parentInherits.trim().length === 0) {
